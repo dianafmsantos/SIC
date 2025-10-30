@@ -1,0 +1,109 @@
+version: '3.9'
+services:
+
+  session-processor:
+    build:
+      context: ./session-processor
+      dockerfile: Dockerfile
+    environment:
+      - AMQP_SERVER=rabbitmq
+      - MONGO_SERVER=mongodb
+      - MONGO_DATABASE=db   
+    depends_on:
+      rabbitmq:
+        condition: service_healthy 
+      mongodb:
+        condition: service_healthy
+    networks:
+      - rabbitmq-network
+      - mongodb-network
+
+  session-sub:
+    build:
+      context: ./session-sub
+      dockerfile: Dockerfile
+    environment:
+      - AMQP_SERVER=rabbitmq
+      - NUM_SESSIONS=5
+      - SESSION_DELAY=10
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - rabbitmq-network
+    restart: always
+
+  rabbitmq:
+    image: rabbitmq:management
+    container_name: rabbitmq
+    ports:
+      - "5672:5672"  # protocolo AMQP 
+      - "15672:15672"  # Management UI port 
+      #(Porta usada para a interface web
+      #de gerencia do RabbitMQ)
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    healthcheck:
+      test: ["CMD", "rabbitmqctl", "status"]  
+      # Verifica se o RabbitMQ estÃ¡ pronto
+      interval: 30s  # Verifica a cada 30 segundos
+      timeout: 10s  # Timeout de 10 segundos
+      retries: 5  # TentarÃ¡ 5 vezes antes de falhar
+    restart: always
+    networks:
+      - rabbitmq-network
+
+  mongodb:
+    image: mongo
+    container_name: mongodb
+    ports:
+      - "27017:27017" #Mapeia a porta 27017 do
+#MongoDB no container para a porta 27017 no host
+    environment:
+      MONGO_INITDB_DATABASE: db #Nome do database 
+#inicial, que serÃ¡ criado no MongoDB ao inicializar
+    volumes:
+      - mongo-data:/data/db  #vai ser criado um
+#volume mongo-data que vai ficar na pasta /data/db
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --eval 'db.adminCommand({ ping: 1 })'"]
+      interval: 30s
+      timeout: 10s #Se o teste nÃ£o for concluÃ­do em 
+#10 segundos, serÃ¡ considerado como falha
+      retries: 5 # O teste vai ser repetido 5 
+#vezes atÃ© ser considerado como nÃ£o saudÃ¡vel
+    restart: always
+    networks:
+      - mongodb-network
+
+  mongo-express:
+    image: mongo-express
+    container_name: mongo-express
+    ports:
+      - "8081:8081" #Mapeia a porta 8081 do container
+#para a porta 8081 do host
+    environment:
+      ME_CONFIG_MONGODB_URL: mongodb://mongodb:27017/db 
+#URL de conexÃ£o com o MongoDB rodando no container 
+#mongodb e a usar o database test
+      ME_CONFIG_BASICAUTH_PASSWORD: pass123
+      ME_CONFIG_BASICAUTH_USERNAME: admin
+    depends_on:
+      mongodb:
+        condition: service_healthy #Define que o 
+#mongo-express depende do MongoDB estar em estado 
+#"saudÃ¡vel" (ou seja, funcional)
+    restart: always
+    networks:
+      - mongodb-network
+
+volumes:
+  mongo-data: #serÃ¡ usado pelo MongoDB para armazenar seus dados de forma persistente
+    driver: local
+    name: mongo-sdata #permite que o Docker mantenha os dados persistentes fora do container, ou seja, mesmo se o container do MongoDB for destruÃ­do, os dados nÃ£o serÃ£o perdidos.
+networks:
+  rabbitmq-network: 
+    driver: bridge
+  mongodb-network: 
+    driver: bridge

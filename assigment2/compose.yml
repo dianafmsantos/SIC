@@ -1,0 +1,191 @@
+version: "3.8"
+
+services:
+  zookeeper:
+    image: bitnami/zookeeper:latest
+    container_name: zookeeper
+    environment:
+      - ALLOW_ANONYMOUS_LOGIN=yes
+    networks:
+      - kafka-network
+    healthcheck:
+      test: echo stat | nc localhost 2181
+      interval: 10s
+      timeout: 10s
+      retries: 5
+    restart: always
+
+  kafka:
+    image: bitnami/kafka:latest
+    container_name: kafka
+    ports:
+      - "9092:9092"
+    environment:
+      - ALLOW_PLAINTEXT_LISTENER=yes
+      - KAFKA_CFG_ZOOKEEPER_CONNECT=zookeeper:2181
+      - KAFKA_CFG_LISTENER_SECURITY_PROTOCOL_MAP=CLIENT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      - KAFKA_CFG_LISTENERS=CLIENT://:9092,EXTERNAL://:9093
+      - KAFKA_CFG_ADVERTISED_LISTENERS=CLIENT://kafka:9092,EXTERNAL://192.168.178.128:9093
+      - KAFKA_INTER_BROKER_LISTENER_NAME=CLIENT
+    networks:
+      - kafka-network
+    depends_on:
+      zookeeper:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "kafka-topics.sh --bootstrap-server kafka:9092 --list || exit 1"]
+      start_period: 10s
+      interval: 5s
+      timeout: 10s
+      retries: 5
+    restart: always
+
+  telegraf:
+    image: telegraf:latest
+    container_name: telegraf
+    hostname: telegraf
+    restart: always
+    volumes:
+      - ./telegraf/telegraf.conf:/etc/telegraf/telegraf.conf:ro
+    depends_on:
+      kafka:
+        condition: service_healthy
+      influxdb:
+        condition: service_healthy
+    networks:
+      - tick-network
+      - kafka-network
+    healthcheck:
+      test: ["CMD-SHELL", "telegraf --config /etc/telegraf/telegraf.conf --test"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  influxdb:
+    image: influxdb:latest
+    container_name: influxdb
+    restart: always
+    environment:
+      - DOCKER_INFLUXDB_INIT_MODE=setup
+      - DOCKER_INFLUXDB_INIT_USERNAME=admin 
+      - DOCKER_INFLUXDB_INIT_PASSWORD=password
+      - DOCKER_INFLUXDB_INIT_ORG=sic 
+      - DOCKER_INFLUXDB_INIT_BUCKET=tp2
+      - DOCKER_INFLUXDB_INIT_ADMIN_TOKEN=LRk4Qb4QtnFqdn83kYDG1EXsNRkhFGrdZqJQhfy2IOTN7IIyVhWdwEu8PeKlvhXDHomucMZVOpE7tAPLSx0xQ==
+    ports:
+      - "8086:8086"
+    volumes:
+      - influxdb-conf:/etc/influxdb2 
+      - influxdb-data:/var/lib/influxdb2
+    networks:
+      - tick-network
+    healthcheck:
+      test: ["CMD-SHELL", "influx ping --host http://influxdb:8086"]  # Usar "influxdb" como host
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  producer1:
+    image: producer1
+    build: ./producer1
+    container_name: producer1
+    environment:
+      - MEAN_TEMPERATURE=15
+      - STD_TEMPERATURE=3
+      - TOPIC_NAME=sh-temperature
+    restart: always
+    depends_on:
+      kafka:
+        condition: service_healthy
+    networks:
+      - kafka-network
+
+  producer2:
+    image: producer2
+    build: ./producer2
+    container_name: producer2
+    environment:
+      - MEAN_TEMPERATURE=15
+      - STD_TEMPERATURE=3
+      - TOPIC_NAME=sh-temperature
+    restart: always
+    depends_on:
+      kafka:
+        condition: service_healthy
+    networks:
+      - kafka-network
+
+  producer3:
+    image: producer3
+    build: ./producer3
+    container_name: producer3
+    environment:
+      - MEAN_TEMPERATURE=15
+      - STD_TEMPERATURE=3
+      - TOPIC_NAME=sh-temperature
+    restart: always
+    depends_on:
+      kafka:
+        condition: service_healthy
+    networks:
+      - kafka-network
+
+  producer4:
+    image: producer4
+    build: ./producer4
+    container_name: producer4
+    environment:
+      - MEAN_POWER=1050
+      - STD_POWER=500
+      - TOPIC_NAME=sh-power
+    restart: always
+    depends_on:
+      kafka:
+        condition: service_healthy
+    networks:
+      - kafka-network
+
+  producer5:
+    image: producer5
+    build: ./producer5
+    container_name: producer5
+    environment:
+      - MEAN_COOLING=12
+      - STD_COOLING=3
+      - TOPIC_NAME=sh-cooling
+    restart: always
+    depends_on:
+      kafka:
+        condition: service_healthy
+    networks:
+      - kafka-network
+  
+  producer6:
+    image: producer6
+    build: ./producer6
+    container_name: producer6
+    environment:
+      - MEAN_HUMIDITY=50
+      - STD_HUMIDITY=20
+      - TOPIC_NAME=sh-humidity
+    restart: always
+    depends_on:
+      kafka:
+        condition: service_healthy
+    networks:
+      - kafka-network
+
+volumes:   
+  influxdb-conf:
+    driver: local
+  influxdb-data:
+    driver: local
+  telegraf-conf:
+    driver: local
+
+
+networks:
+  kafka-network:
+    driver: bridge
+  tick-network:
+    driver: bridge
